@@ -1,0 +1,845 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>管理者画面 - データ解析</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            background-color: #f5f5f5;
+            color: #333;
+            line-height: 1.6;
+        }
+
+        .header {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 20px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+
+        .header h1 {
+            font-size: 28px;
+            margin-bottom: 10px;
+        }
+
+        .header p {
+            opacity: 0.9;
+        }
+
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+            padding: 20px;
+        }
+
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 20px;
+            margin-bottom: 30px;
+        }
+
+        .stat-card {
+            background: white;
+            padding: 20px;
+            border-radius: 10px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+            text-align: center;
+        }
+
+        .stat-card h3 {
+            font-size: 14px;
+            color: #666;
+            margin-bottom: 10px;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        .stat-card .value {
+            font-size: 32px;
+            font-weight: bold;
+            color: #667eea;
+        }
+
+        .section {
+            background: white;
+            padding: 30px;
+            border-radius: 10px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+            margin-bottom: 30px;
+        }
+
+        .section h2 {
+            font-size: 24px;
+            margin-bottom: 20px;
+            color: #333;
+            border-bottom: 3px solid #667eea;
+            padding-bottom: 10px;
+        }
+
+        .section h3 {
+            font-size: 20px;
+            margin-bottom: 15px;
+            color: #555;
+        }
+
+        .table-container {
+            overflow-x: auto;
+            margin-top: 20px;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 14px;
+        }
+
+        th, td {
+            padding: 12px;
+            text-align: left;
+            border-bottom: 1px solid #eee;
+        }
+
+        th {
+            background-color: #f8f9fa;
+            font-weight: 600;
+            color: #333;
+            position: sticky;
+            top: 0;
+        }
+
+        tr:hover {
+            background-color: #f8f9fa;
+        }
+
+        .positive {
+            color: #e74c3c;
+            font-weight: bold;
+        }
+
+        .negative {
+            color: #27ae60;
+            font-weight: bold;
+        }
+
+        .chart-container {
+            position: relative;
+            height: 400px;
+            margin-top: 20px;
+        }
+
+        .loading {
+            text-align: center;
+            padding: 40px;
+            color: #666;
+        }
+
+        .error {
+            background-color: #fee;
+            color: #c33;
+            padding: 15px;
+            border-radius: 5px;
+            margin: 20px 0;
+        }
+
+        .refresh-btn {
+            background: #667eea;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 14px;
+            margin-bottom: 20px;
+            transition: background 0.3s;
+        }
+
+        .refresh-btn:hover {
+            background: #5568d3;
+        }
+
+        .tabs {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 20px;
+            border-bottom: 2px solid #eee;
+            flex-wrap: wrap;
+        }
+
+        .tab {
+            padding: 10px 20px;
+            cursor: pointer;
+            border: none;
+            background: none;
+            font-size: 16px;
+            color: #666;
+            transition: all 0.3s;
+        }
+
+        .tab.active {
+            color: #667eea;
+            border-bottom: 3px solid #667eea;
+            font-weight: 600;
+        }
+
+        .tab-content {
+            display: none;
+        }
+
+        .tab-content.active {
+            display: block;
+        }
+
+        .interval-label {
+            text-transform: capitalize;
+            font-weight: 500;
+        }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h1>📊 管理者画面 - データ解析</h1>
+        <p>Supabaseに保存された実験データの詳細解析</p>
+    </div>
+
+    <div class="container">
+        <button class="refresh-btn" onclick="loadData()">🔄 データを更新</button>
+
+        <div id="loading" class="loading">
+            <p>データを読み込み中...</p>
+        </div>
+
+        <div id="error" class="error" style="display: none;"></div>
+
+        <div id="content" style="display: none;">
+            <!-- 統計サマリー -->
+            <div class="stats-grid" id="stats-grid"></div>
+
+            <!-- タブナビゲーション -->
+            <div class="tabs">
+                <button class="tab active" onclick="switchTab(event, 'interval-differences')">Interval間の差</button>
+                <button class="tab" onclick="switchTab(event, 'stress-density')">ストレス密度別</button>
+                <button class="tab" onclick="switchTab(event, 'participants')">参加者別</button>
+                <button class="tab" onclick="switchTab(event, 'time-series')">時系列</button>
+                <button class="tab" onclick="switchTab(event, 'raw-data')">生データ</button>
+            </div>
+
+            <!-- Interval間の差 -->
+            <div id="interval-differences" class="tab-content active">
+                <div class="section">
+                    <h2>各Survey Interval間の差</h2>
+                    <div class="table-container">
+                        <table id="interval-differences-table">
+                            <thead>
+                                <tr>
+                                    <th>From</th>
+                                    <th>To</th>
+                                    <th>From平均値</th>
+                                    <th>To平均値</th>
+                                    <th>差</th>
+                                </tr>
+                            </thead>
+                            <tbody></tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <div class="section">
+                    <h2>セッション単位のInterval間の差</h2>
+                    <div class="table-container">
+                        <table id="session-differences-table">
+                            <thead>
+                                <tr>
+                                    <th>セッションID</th>
+                                    <th>参加者名</th>
+                                    <th>pre→post_warmup</th>
+                                    <th>post_warmup→5min</th>
+                                    <th>5min→10min</th>
+                                    <th>10min→15min</th>
+                                    <th>pre→15min</th>
+                                </tr>
+                            </thead>
+                            <tbody></tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <div class="section">
+                    <h2>Interval別平均ストレスレベル</h2>
+                    <div class="chart-container">
+                        <canvas id="interval-chart"></canvas>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ストレス密度別 -->
+            <div id="stress-density" class="tab-content">
+                <div class="section">
+                    <h2>ストレス密度別の統計</h2>
+                    <div id="stress-density-content"></div>
+                </div>
+
+                <div class="section">
+                    <h2>ストレス密度別の時系列変化</h2>
+                    <div class="chart-container">
+                        <canvas id="stress-density-chart"></canvas>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 参加者別 -->
+            <div id="participants" class="tab-content">
+                <div class="section">
+                    <h2>参加者別の統計</h2>
+                    <div id="participants-content"></div>
+                </div>
+            </div>
+
+            <!-- 時系列 -->
+            <div id="time-series" class="tab-content">
+                <div class="section">
+                    <h2>時系列データ</h2>
+                    <div class="chart-container">
+                        <canvas id="time-series-chart"></canvas>
+                    </div>
+                </div>
+
+                <div class="section">
+                    <h2>時系列データ表</h2>
+                    <div class="table-container">
+                        <table id="time-series-table">
+                            <thead>
+                                <tr>
+                                    <th>日付</th>
+                                    <th>平均ストレスレベル</th>
+                                    <th>記録数</th>
+                                    <th>セッション数</th>
+                                </tr>
+                            </thead>
+                            <tbody></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 生データ -->
+            <div id="raw-data" class="tab-content">
+                <div class="section">
+                    <h2>生データ一覧</h2>
+                    <div class="table-container">
+                        <table id="raw-data-table">
+                            <thead>
+                                <tr>
+                                    <th>ID</th>
+                                    <th>セッションID</th>
+                                    <th>参加者名</th>
+                                    <th>目標確率</th>
+                                    <th>実際の確率</th>
+                                    <th>Interval</th>
+                                    <th>ストレスレベル</th>
+                                    <th>タイムスタンプ</th>
+                                </tr>
+                            </thead>
+                            <tbody></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const API_BASE_URL = window.location.origin;
+        let charts = {};
+
+        // タブ切り替え
+        function switchTab(event, tabName) {
+            document.querySelectorAll('.tab').forEach(tab => tab.classList.remove('active'));
+            document.querySelectorAll('.tab-content').forEach(content => content.classList.remove('active'));
+            
+            event.target.classList.add('active');
+            document.getElementById(tabName).classList.add('active');
+        }
+
+        // データ読み込み
+        async function loadData() {
+            document.getElementById('loading').style.display = 'block';
+            document.getElementById('content').style.display = 'none';
+            document.getElementById('error').style.display = 'none';
+
+            try {
+                const response = await fetch(`${API_BASE_URL}/api/admin/data`);
+                const result = await response.json();
+
+                if (!result.success) {
+                    throw new Error(result.message || 'データの取得に失敗しました');
+                }
+
+                displayData(result);
+                document.getElementById('content').style.display = 'block';
+            } catch (error) {
+                document.getElementById('error').textContent = `エラー: ${error.message}`;
+                document.getElementById('error').style.display = 'block';
+            } finally {
+                document.getElementById('loading').style.display = 'none';
+            }
+        }
+
+        // データ表示
+        function displayData(result) {
+            displayStatistics(result.statistics);
+            displayIntervalDifferences(result.interval_differences);
+            displayStressDensityStats(result.stress_density_stats);
+            displayParticipantStats(result.participant_stats);
+            displayTimeSeries(result.time_series_data);
+            displayRawData(result.data);
+        }
+
+        // 統計サマリー表示
+        function displayStatistics(stats) {
+            const grid = document.getElementById('stats-grid');
+            if (!stats || Object.keys(stats).length === 0) {
+                grid.innerHTML = '<div class="stat-card"><h3>データなし</h3></div>';
+                return;
+            }
+            
+            grid.innerHTML = `
+                <div class="stat-card">
+                    <h3>総記録数</h3>
+                    <div class="value">${stats.total_records || 0}</div>
+                </div>
+                <div class="stat-card">
+                    <h3>総セッション数</h3>
+                    <div class="value">${stats.total_sessions || 0}</div>
+                </div>
+                <div class="stat-card">
+                    <h3>参加者数</h3>
+                    <div class="value">${stats.total_participants || 0}</div>
+                </div>
+                <div class="stat-card">
+                    <h3>平均ストレスレベル</h3>
+                    <div class="value">${(stats.stress_level?.mean || 0).toFixed(1)}</div>
+                </div>
+                <div class="stat-card">
+                    <h3>中央値</h3>
+                    <div class="value">${stats.stress_level?.median || 0}</div>
+                </div>
+                <div class="stat-card">
+                    <h3>標準偏差</h3>
+                    <div class="value">${(stats.stress_level?.std || 0).toFixed(2)}</div>
+                </div>
+            `;
+        }
+
+        // Interval間の差表示
+        function displayIntervalDifferences(differences) {
+            if (!differences || Object.keys(differences).length === 0) {
+                return;
+            }
+
+            const tbody = document.querySelector('#interval-differences-table tbody');
+            tbody.innerHTML = '';
+
+            const intervalLabels = {
+                'pre_experiment': '実験開始前',
+                'post_warmup': 'ウォーミングアップ後',
+                '5_min': '5分経過時',
+                '10_min': '10分経過時',
+                '15_min': '15分経過時'
+            };
+
+            Object.keys(differences).forEach(key => {
+                if (key === 'session_level') return;
+                
+                const diff = differences[key];
+                if (!diff) return;
+
+                const row = document.createElement('tr');
+                const diffValue = diff.mean_difference || 0;
+                const diffClass = diffValue > 0 ? 'positive' : diffValue < 0 ? 'negative' : '';
+                const diffSign = diffValue > 0 ? '+' : '';
+
+                row.innerHTML = `
+                    <td class="interval-label">${intervalLabels[diff.from] || diff.from}</td>
+                    <td class="interval-label">${intervalLabels[diff.to] || diff.to}</td>
+                    <td>${(diff.from_mean || 0).toFixed(2)}</td>
+                    <td>${(diff.to_mean || 0).toFixed(2)}</td>
+                    <td class="${diffClass}">${diffSign}${diffValue.toFixed(2)}</td>
+                `;
+                tbody.appendChild(row);
+            });
+
+            // セッション単位の差
+            const sessionTbody = document.querySelector('#session-differences-table tbody');
+            sessionTbody.innerHTML = '';
+
+            if (differences.session_level && differences.session_level.length > 0) {
+                differences.session_level.forEach(session => {
+                    const row = document.createElement('tr');
+                    row.innerHTML = `
+                        <td>${(session.session_id || '').substring(0, 12)}...</td>
+                        <td>${session.user_name || 'Unknown'}</td>
+                        <td class="${(session.pre_to_post_warmup || 0) > 0 ? 'positive' : 'negative'}">${(session.pre_to_post_warmup || 0) > 0 ? '+' : ''}${session.pre_to_post_warmup || 0}</td>
+                        <td class="${(session.post_warmup_to_5min || 0) > 0 ? 'positive' : 'negative'}">${(session.post_warmup_to_5min || 0) > 0 ? '+' : ''}${session.post_warmup_to_5min || 0}</td>
+                        <td class="${(session['5min_to_10min'] || 0) > 0 ? 'positive' : 'negative'}">${(session['5min_to_10min'] || 0) > 0 ? '+' : ''}${session['5min_to_10min'] || 0}</td>
+                        <td class="${(session['10min_to_15min'] || 0) > 0 ? 'positive' : 'negative'}">${(session['10min_to_15min'] || 0) > 0 ? '+' : ''}${session['10min_to_15min'] || 0}</td>
+                        <td class="${(session.pre_to_15min || 0) > 0 ? 'positive' : 'negative'}">${(session.pre_to_15min || 0) > 0 ? '+' : ''}${session.pre_to_15min || 0}</td>
+                    `;
+                    sessionTbody.appendChild(row);
+                });
+            }
+
+            // グラフ表示
+            displayIntervalChart(differences);
+        }
+
+        // Intervalチャート表示
+        function displayIntervalChart(differences) {
+            const ctx = document.getElementById('interval-chart');
+            if (charts.interval) {
+                charts.interval.destroy();
+            }
+
+            const fromMean = differences.pre_experiment_to_post_warmup?.from_mean || 0;
+            const postWarmupMean = differences.post_warmup_to_5_min?.from_mean || differences.pre_experiment_to_post_warmup?.to_mean || 0;
+            const fiveMinMean = differences['5_min_to_10_min']?.from_mean || differences.post_warmup_to_5_min?.to_mean || 0;
+            const tenMinMean = differences['10_min_to_15_min']?.from_mean || differences['5_min_to_10_min']?.to_mean || 0;
+            const fifteenMinMean = differences['10_min_to_15_min']?.to_mean || 0;
+
+            charts.interval = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: ['実験開始前', 'ウォーミングアップ後', '5分経過時', '10分経過時', '15分経過時'],
+                    datasets: [{
+                        label: '平均ストレスレベル',
+                        data: [fromMean, postWarmupMean, fiveMinMean, tenMinMean, fifteenMinMean],
+                        borderColor: '#667eea',
+                        backgroundColor: 'rgba(102, 126, 234, 0.1)',
+                        tension: 0.4,
+                        fill: true
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: {
+                            display: true
+                        }
+                    },
+                    scales: {
+                        y: {
+                            beginAtZero: true,
+                            max: 100
+                        }
+                    }
+                }
+            });
+        }
+
+        // ストレス密度別統計表示
+        function displayStressDensityStats(stats) {
+            const content = document.getElementById('stress-density-content');
+            if (!stats || Object.keys(stats).length === 0) {
+                content.innerHTML = '<p>データがありません</p>';
+                return;
+            }
+
+            let html = '';
+
+            Object.keys(stats).sort().forEach(density => {
+                const stat = stats[density];
+                const densityPercent = (parseFloat(density) * 100).toFixed(0);
+                html += `
+                    <div class="section" style="margin-top: 20px;">
+                        <h3>ストレス密度: ${densityPercent}%</h3>
+                        <p>総記録数: ${stat.total_records || 0} | セッション数: ${stat.sessions || 0} | 全体平均: ${(stat.overall_mean || 0).toFixed(2)}</p>
+                        <div class="table-container">
+                            <table>
+                                <thead>
+                                    <tr>
+                                        <th>Interval</th>
+                                        <th>平均</th>
+                                        <th>最小</th>
+                                        <th>最大</th>
+                                        <th>記録数</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                `;
+
+                const intervalLabels = {
+                    'pre_experiment': '実験開始前',
+                    'post_warmup': 'ウォーミングアップ後',
+                    '5_min': '5分経過時',
+                    '10_min': '10分経過時',
+                    '15_min': '15分経過時'
+                };
+
+                if (stat.interval_stats) {
+                    Object.keys(stat.interval_stats).forEach(interval => {
+                        const intervalStat = stat.interval_stats[interval];
+                        html += `
+                            <tr>
+                                <td>${intervalLabels[interval] || interval}</td>
+                                <td>${(intervalStat.mean || 0).toFixed(2)}</td>
+                                <td>${intervalStat.min || 0}</td>
+                                <td>${intervalStat.max || 0}</td>
+                                <td>${intervalStat.count || 0}</td>
+                            </tr>
+                        `;
+                    });
+                }
+
+                html += `
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                `;
+            });
+
+            content.innerHTML = html;
+
+            // ストレス密度別チャート
+            displayStressDensityChart(stats);
+        }
+
+        // ストレス密度別チャート
+        function displayStressDensityChart(stats) {
+            const ctx = document.getElementById('stress-density-chart');
+            if (charts.stressDensity) {
+                charts.stressDensity.destroy();
+            }
+
+            const datasets = [];
+            const intervals = ['pre_experiment', 'post_warmup', '5_min', '10_min', '15_min'];
+            const intervalLabels = ['実験開始前', 'ウォーミングアップ後', '5分経過時', '10分経過時', '15分経過時'];
+            const colors = ['#667eea', '#f093fb', '#4facfe', '#43e97b', '#fa709a'];
+
+            Object.keys(stats).sort().forEach((density, index) => {
+                const stat = stats[density];
+                const densityPercent = (parseFloat(density) * 100).toFixed(0);
+                const data = intervals.map(interval => {
+                    return stat.interval_stats && stat.interval_stats[interval] ? stat.interval_stats[interval].mean : 0;
+                });
+
+                datasets.push({
+                    label: `${densityPercent}%`,
+                    data: data,
+                    borderColor: colors[index % colors.length],
+                    backgroundColor: colors[index % colors.length] + '20',
+                    tension: 0.4
+                });
+            });
+
+            charts.stressDensity = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: intervalLabels,
+                    datasets: datasets
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: {
+                            display: true
+                        }
+                    },
+                    scales: {
+                        y: {
+                            beginAtZero: true,
+                            max: 100
+                        }
+                    }
+                }
+            });
+        }
+
+        // 参加者別統計表示
+        function displayParticipantStats(stats) {
+            const content = document.getElementById('participants-content');
+            if (!stats || Object.keys(stats).length === 0) {
+                content.innerHTML = '<p>データがありません</p>';
+                return;
+            }
+
+            let html = '';
+
+            Object.keys(stats).forEach(userName => {
+                const stat = stats[userName];
+                html += `
+                    <div class="section" style="margin-top: 20px;">
+                        <h3>参加者: ${userName}</h3>
+                        <p>総セッション数: ${stat.total_sessions || 0} | 総記録数: ${stat.total_records || 0}</p>
+                        <div class="table-container">
+                            <table>
+                                <thead>
+                                    <tr>
+                                        <th>セッションID</th>
+                                        <th>目標確率</th>
+                                        <th>平均ストレス</th>
+                                        <th>最小</th>
+                                        <th>最大</th>
+                                        <th>記録数</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                `;
+
+                if (stat.sessions && stat.sessions.length > 0) {
+                    stat.sessions.forEach(session => {
+                        html += `
+                            <tr>
+                                <td>${(session.session_id || '').substring(0, 12)}...</td>
+                                <td>${((session.target_probability || 0) * 100).toFixed(0)}%</td>
+                                <td>${(session.mean_stress || 0).toFixed(2)}</td>
+                                <td>${session.min_stress || 0}</td>
+                                <td>${session.max_stress || 0}</td>
+                                <td>${session.records || 0}</td>
+                            </tr>
+                        `;
+                    });
+                }
+
+                html += `
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                `;
+            });
+
+            content.innerHTML = html;
+        }
+
+        // 時系列データ表示
+        function displayTimeSeries(timeSeriesData) {
+            const tbody = document.querySelector('#time-series-table tbody');
+            tbody.innerHTML = '';
+
+            if (!timeSeriesData || timeSeriesData.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="4">データがありません</td></tr>';
+                return;
+            }
+
+            timeSeriesData.forEach(item => {
+                const row = document.createElement('tr');
+                row.innerHTML = `
+                    <td>${item.date || ''}</td>
+                    <td>${(item.mean_stress || 0).toFixed(2)}</td>
+                    <td>${item.count || 0}</td>
+                    <td>${item.sessions || 0}</td>
+                `;
+                tbody.appendChild(row);
+            });
+
+            // 時系列チャート
+            displayTimeSeriesChart(timeSeriesData);
+        }
+
+        // 時系列チャート
+        function displayTimeSeriesChart(timeSeriesData) {
+            const ctx = document.getElementById('time-series-chart');
+            if (charts.timeSeries) {
+                charts.timeSeries.destroy();
+            }
+
+            if (!timeSeriesData || timeSeriesData.length === 0) {
+                return;
+            }
+
+            charts.timeSeries = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: timeSeriesData.map(item => item.date || ''),
+                    datasets: [{
+                        label: '平均ストレスレベル',
+                        data: timeSeriesData.map(item => item.mean_stress || 0),
+                        borderColor: '#667eea',
+                        backgroundColor: 'rgba(102, 126, 234, 0.1)',
+                        tension: 0.4,
+                        fill: true
+                    }, {
+                        label: 'セッション数',
+                        data: timeSeriesData.map(item => item.sessions || 0),
+                        borderColor: '#f093fb',
+                        backgroundColor: 'rgba(240, 147, 251, 0.1)',
+                        tension: 0.4,
+                        yAxisID: 'y1'
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: {
+                            display: true
+                        }
+                    },
+                    scales: {
+                        y: {
+                            beginAtZero: true,
+                            max: 100
+                        },
+                        y1: {
+                            type: 'linear',
+                            display: true,
+                            position: 'right',
+                            beginAtZero: true
+                        }
+                    }
+                }
+            });
+        }
+
+        // 生データ表示
+        function displayRawData(data) {
+            const tbody = document.querySelector('#raw-data-table tbody');
+            tbody.innerHTML = '';
+
+            if (!data || data.length === 0) {
+                tbody.innerHTML = '<tr><td colspan="8">データがありません</td></tr>';
+                return;
+            }
+
+            const intervalLabels = {
+                'pre_experiment': '実験開始前',
+                'post_warmup': 'ウォーミングアップ後',
+                '5_min': '5分経過時',
+                '10_min': '10分経過時',
+                '15_min': '15分経過時'
+            };
+
+            data.forEach(item => {
+                const row = document.createElement('tr');
+                row.innerHTML = `
+                    <td>${item.id || ''}</td>
+                    <td>${(item.session_id || '').substring(0, 12)}...</td>
+                    <td>${item.user_name || ''}</td>
+                    <td>${((item.target_probability || 0) * 100).toFixed(0)}%</td>
+                    <td>${((item.actual_probability || 0) * 100).toFixed(2)}%</td>
+                    <td>${intervalLabels[item.survey_interval] || item.survey_interval || ''}</td>
+                    <td>${item.stress_level_vas || 0}</td>
+                    <td>${item.timestamp || ''}</td>
+                `;
+                tbody.appendChild(row);
+            });
+        }
+
+        // ページ読み込み時にデータを取得
+        window.addEventListener('DOMContentLoaded', loadData);
+    </script>
+</body>
+</html>
+
